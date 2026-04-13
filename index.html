@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ASCII Video Studio - Convert & Export</title>
+    <style>
+        :root {
+            --bg: #050505;
+            --surface: #121212;
+            --accent: #00ff9d;
+            --accent-dim: #006640;
+            --text: #e0e0e0;
+            --danger: #ff4444;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* --- Header --- */
+        header {
+            background: var(--surface);
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #333;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+        }
+
+        .logo {
+            font-size: 1.2rem;
+            font-weight: bold;
+            letter-spacing: 2px;
+            color: var(--accent);
+            text-transform: uppercase;
+        }
+
+        /* --- Main Layout --- */
+        main {
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            flex-grow: 1;
+            overflow: hidden;
+        }
+
+        /* --- Sidebar Controls --- */
+        .sidebar {
+            background: var(--surface);
+            padding: 1.5rem;
+            border-right: 1px solid #333;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            color: #888;
+            font-weight: bold;
+        }
+
+        select, input[type="range"] {
+            width: 100%;
+            background: #222;
+            color: white;
+            border: 1px solid #444;
+            padding: 8px;
+            border-radius: 4px;
+        }
+
+        .btn {
+            padding: 12px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            text-transform: uppercase;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn-primary { background: var(--accent); color: black; }
+        .btn-primary:hover { background: #00cc7e; transform: translateY(-1px); }
+        .btn-primary:disabled { background: #333; color: #666; cursor: not-allowed; }
+
+        .btn-secondary { background: transparent; border: 1px solid var(--accent); color: var(--accent); }
+        .btn-secondary:hover { background: rgba(0, 255, 157, 0.1); }
+
+        .record-btn { background: var(--danger); color: white; }
+        .record-btn.recording { animation: pulse 1.5s infinite; }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        /* --- Workspace --- */
+        .workspace {
+            display: flex;
+            flex-direction: column;
+            padding: 2rem;
+            gap: 1.5rem;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        .view-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            width: 100%;
+            max-width: 1200px;
+        }
+
+        .view-box {
+            background: black;
+            border: 1px solid #333;
+            aspect-ratio: 16/9;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            overflow: hidden;
+            border-radius: 8px;
+        }
+
+        .view-label {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0,0,0,0.7);
+            padding: 4px 8px;
+            font-size: 0.6rem;
+            text-transform: uppercase;
+            color: var(--accent);
+            z-index: 5;
+            border: 1px solid var(--accent-dim);
+        }
+
+        #ascii-canvas-display {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            image-rendering: pixelated;
+        }
+
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        /* --- Progress Overlay --- */
+        .overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 200;
+        }
+
+        .progress-bar-container {
+            width: 300px;
+            height: 10px;
+            background: #222;
+            border-radius: 5px;
+            margin-top: 1rem;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: var(--accent);
+            width: 0%;
+            transition: width 0.1s linear;
+        }
+
+        /* Hidden processing canvas */
+        #hidden-canvas { display: none; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo">ASCII Studio</div>
+        <div id="status-tag" style="font-size: 0.8rem; color: #888;">Ready</div>
+    </header>
+
+    <main>
+        <div class="sidebar">
+            <div class="control-group">
+                <button class="btn btn-primary" onclick="document.getElementById('file-input').click()">
+                    <span>📁</span> Load Video
+                </button>
+                <input type="file" id="file-input" accept="video/*" style="display: none;">
+            </div>
+
+            <hr style="width: 100%; border: 0; border-top: 1px solid #333;">
+
+            <div class="control-group">
+                <label>ASCII Characters</label>
+                <select id="char-set">
+                    <option value="@#&$%*o!;:. ">Dense (@#&$%...)</option>
+                    <option value="█▓▒░ ">Blocks (█▓▒░)</option>
+                    <option value="01 ">Binary (01)</option>
+                    <option value="#+- ">Simple (#+-)</option>
+                </select>
+            </div>
+
+            <div class="control-group">
+                <label>Resolution (Width)</label>
+                <select id="resolution">
+                    <option value="80">Low (80 chars)</option>
+                    <option value="120" selected>Medium (120 chars)</option>
+                    <option value="180">High (180 chars)</option>
+                    <option value="250">Ultra (250 chars)</option>
+                </select>
+            </div>
+
+            <div class="control-group">
+                <label>Font Size</label>
+                <input type="range" id="font-size" min="5" max="20" value="10">
+            </div>
+
+            <div class="control-group">
+                <label>Contrast</label>
+                <input type="range" id="contrast" min="0.5" max="2.5" step="0.1" value="1.2">
+            </div>
+
+            <div class="control-group">
+                <label>Color Mode</label>
+                <select id="color-mode">
+                    <option value="matrix">Matrix Green</option>
+                    <option value="original">Original Color</option>
+                    <option value="white">Monochrome White</option>
+                </select>
+            </div>
+
+            <hr style="width: 100%; border: 0; border-top: 1px solid #333;">
+
+            <div class="control-group">
+                <button id="record-btn" class="btn btn-secondary record-btn" disabled>
+                    ⏺ Export WebM
+                </button>
+                <p style="font-size: 0.65rem; color: #666; text-align: center;">Recording captures the ASCII preview in real-time as the video plays.</p>
+            </div>
+        </div>
+
+        <div class="workspace">
+            <div class="view-container">
+                <div class="view-box">
+                    <div class="view-label">Source Video</div>
+                    <video id="source-video" muted playsinline></video>
+                </div>
+                <div class="view-box">
+                    <div class="view-label">ASCII Output</div>
+                    <canvas id="ascii-canvas-display"></canvas>
+                </div>
+            </div>
+
+            <div class="controls-row" style="margin-top: 1rem; display: flex; gap: 10px;">
+                <button id="play-btn" class="btn btn-secondary" style="width: 100px;" disabled>Play</button>
+            </div>
+
+            <div id="overlay" class="overlay">
+                <h2 id="overlay-title" style="color: var(--accent);">Encoding Video...</h2>
+                <div class="progress-bar-container">
+                    <div id="progress-fill" class="progress-fill"></div>
+                </div>
+                <p id="progress-text" style="margin-top: 10px; font-size: 0.8rem;">0%</p>
+            </div>
+        </div>
+    </main>
+
+    <!-- Internal working canvases -->
+    <canvas id="hidden-canvas"></canvas>
+
+    <script>
+        /**
+         * ASCII Video Studio - Scripting
+         */
+        
+        const sourceVideo = document.getElementById('source-video');
+        const displayCanvas = document.getElementById('ascii-canvas-display');
+        const hiddenCanvas = document.getElementById('hidden-canvas');
+        const dctx = displayCanvas.getContext('2d', { alpha: false });
+        const hctx = hiddenCanvas.getContext('2d', { willReadFrequently: true });
+        
+        const fileInput = document.getElementById('file-input');
+        const playBtn = document.getElementById('play-btn');
+        const recordBtn = document.getElementById('record-btn');
+        const overlay = document.getElementById('overlay');
+        const progressFill = document.getElementById('progress-fill');
+        const progressText = document.getElementById('progress-text');
+        
+        // Control Inputs
+        const charSetSelect = document.getElementById('char-set');
+        const resSelect = document.getElementById('resolution');
+        const fontSizeInput = document.getElementById('font-size');
+        const contrastInput = document.getElementById('contrast');
+        const colorSelect = document.getElementById('color-mode');
+
+        // Recording State
+        let mediaRecorder;
+        let recordedChunks = [];
+        let isRecording = false;
+        let animationId;
+
+        /**
+         * 1. File Loading
+         */
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const url = URL.createObjectURL(file);
+            sourceVideo.src = url;
+            sourceVideo.load();
+            
+            sourceVideo.onloadedmetadata = () => {
+                playBtn.disabled = false;
+                recordBtn.disabled = false;
+                setupCanvas();
+                document.getElementById('status-tag').innerText = `File: ${file.name}`;
+            };
+        });
+
+        /**
+         * 2. Canvas Setup
+         */
+        function setupCanvas() {
+            // We base our dimensions on the video aspect ratio
+            const videoRatio = sourceVideo.videoWidth / sourceVideo.videoHeight;
+            const targetWidth = 1280; // Standard HD processing width
+            const targetHeight = targetWidth / videoRatio;
+
+            displayCanvas.width = targetWidth;
+            displayCanvas.height = targetHeight;
+        }
+
+        /**
+         * 3. ASCII Processing Core
+         */
+        function processFrame() {
+            if (sourceVideo.paused || sourceVideo.ended) return;
+
+            const chars = charSetSelect.value;
+            const resWidth = parseInt(resSelect.value);
+            const resHeight = Math.floor(resWidth * (sourceVideo.videoHeight / sourceVideo.videoWidth) * 0.5); // Adjust for char aspect ratio
+            
+            // Resize hidden canvas to resolution (each pixel = 1 char)
+            hiddenCanvas.width = resWidth;
+            hiddenCanvas.height = resHeight;
+            hctx.drawImage(sourceVideo, 0, 0, resWidth, resHeight);
+
+            const imageData = hctx.getImageData(0, 0, resWidth, resHeight);
+            const pixels = imageData.data;
+            const contrast = parseFloat(contrastInput.value);
+            const fontSize = parseInt(fontSizeInput.value);
+            const colorMode = colorSelect.value;
+
+            // Clear display
+            dctx.fillStyle = 'black';
+            dctx.fillRect(0, 0, displayCanvas.width, displayCanvas.height);
+            
+            // Set font properties
+            dctx.font = `bold ${fontSize}px monospace`;
+            dctx.textAlign = 'center';
+            dctx.textBaseline = 'middle';
+
+            const stepX = displayCanvas.width / resWidth;
+            const stepY = displayCanvas.height / resHeight;
+
+            for (let y = 0; y < resHeight; y++) {
+                for (let x = 0; x < resWidth; x++) {
+                    const i = (y * resWidth + x) * 4;
+                    const r = pixels[i];
+                    const g = pixels[i + 1];
+                    const b = pixels[i + 2];
+
+                    // Perceived brightness
+                    let avg = (0.2126 * r + 0.7152 * g + 0.0722 * b);
+                    
+                    // Contrast Adjustment
+                    avg = ((avg / 255 - 0.5) * contrast + 0.5) * 255;
+                    avg = Math.max(0, Math.min(255, avg));
+
+                    const charIndex = Math.floor((avg / 255) * (chars.length - 1));
+                    const char = chars[charIndex];
+
+                    // Coloring
+                    if (colorMode === 'matrix') {
+                        dctx.fillStyle = `rgb(0, ${avg}, ${avg * 0.4})`;
+                    } else if (colorMode === 'original') {
+                        dctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+                    } else {
+                        dctx.fillStyle = `rgb(${avg}, ${avg}, ${avg})`;
+                    }
+
+                    // Render Character
+                    dctx.fillText(char, x * stepX + stepX / 2, y * stepY + stepY / 2);
+                }
+            }
+
+            if (!isRecording) {
+                animationId = requestAnimationFrame(processFrame);
+            }
+        }
+
+        /**
+         * 4. Playback Logic
+         */
+        playBtn.addEventListener('click', () => {
+            if (sourceVideo.paused) {
+                sourceVideo.play();
+                playBtn.innerText = 'Pause';
+                processFrame();
+            } else {
+                sourceVideo.pause();
+                playBtn.innerText = 'Play';
+                cancelAnimationFrame(animationId);
+            }
+        });
+
+        /**
+         * 5. Recording & Export Logic
+         */
+        recordBtn.addEventListener('click', async () => {
+            if (isRecording) return;
+
+            // Reset video to start
+            sourceVideo.currentTime = 0;
+            sourceVideo.pause();
+            
+            isRecording = true;
+            recordedChunks = [];
+            recordBtn.classList.add('recording');
+            recordBtn.innerText = '⏺ Recording...';
+            overlay.style.display = 'flex';
+
+            // Capture stream from Display Canvas
+            const stream = displayCanvas.captureStream(30); // 30 FPS
+            mediaRecorder = new MediaRecorder(stream, {
+                mimeType: 'video/webm; codecs=vp9',
+                videoBitsPerSecond: 5000000 // 5Mbps for high quality
+            });
+
+            mediaRecorder.ondataavailable = (e) => {
+                if (e.data.size > 0) recordedChunks.push(e.data);
+            };
+
+            mediaRecorder.onstop = () => {
+                const blob = new Blob(recordedChunks, { type: 'video/webm' });
+                const url = URL.createObjectURL(blob);
+                
+                // Create Download Link
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `ascii_video_${Date.now()}.webm`;
+                a.click();
+
+                // Cleanup UI
+                isRecording = false;
+                recordBtn.classList.remove('recording');
+                recordBtn.innerText = '⏺ Export WebM';
+                overlay.style.display = 'none';
+                playBtn.innerText = 'Play';
+                document.getElementById('status-tag').innerText = "Export Complete";
+            };
+
+            // Start processing loop manual sync for recording
+            mediaRecorder.start();
+            sourceVideo.play();
+
+            const recordLoop = () => {
+                if (sourceVideo.ended || sourceVideo.paused) {
+                    mediaRecorder.stop();
+                    return;
+                }
+
+                processFrame();
+                
+                // Update Progress
+                const progress = (sourceVideo.currentTime / sourceVideo.duration) * 100;
+                progressFill.style.width = `${progress}%`;
+                progressText.innerText = `${Math.round(progress)}%`;
+
+                requestAnimationFrame(recordLoop);
+            };
+
+            recordLoop();
+        });
+
+        // Initialize display sizing on load
+        window.addEventListener('resize', setupCanvas);
+
+    </script>
+</body>
+</html>
